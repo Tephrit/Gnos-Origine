@@ -20,6 +20,10 @@ jobs:
 
       - name: Configuration du SDK Android
         uses: android-actions/setup-android@v3
+        with:
+          # The action's default includes the removed "tools" package.
+          packages: "platform-tools"
+          log-accepted-android-sdk-licenses: "false"
 
       - name: Installation des composants du SDK
         run: |
