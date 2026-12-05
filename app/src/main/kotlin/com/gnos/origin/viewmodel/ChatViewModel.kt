@@ -106,11 +106,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             var partial = ""
             try {
-                partial = repository.stream(_settings.value, history) { delta ->
-                    _messages.value = _messages.value.map {
-                        if (it.id == assistant.id) it.copy(content = it.content + delta) else it
-                    }
-                }
+                partial = repository.stream(
+                    settings = _settings.value,
+                    history = history,
+                    onDelta = { delta ->
+                        _messages.value = _messages.value.map {
+                            if (it.id == assistant.id) it.copy(content = it.content + delta) else it
+                        }
+                    },
+                )
                 repository.updateMessage(assistant.copy(content = partial, streaming = false))
             } catch (e: Exception) {
                 _error.value = friendlyError(e)
