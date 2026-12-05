@@ -35,6 +35,12 @@ La clé API est saisie par l'utilisateur et stockée chiffrée sur l'appareil. E
 ni écrite dans les logs, ni versionnée dans ce dépôt. Si une clé a été partagée dans une conversation ou
 un message, faites-la révoquer et régénérer après vos tests.
 
+## Tests
+
+12 tests JVM unitaires (`ApiClientTest` : 7 cas de mapping d'erreurs HTTP/SSE ; `SseParserTest` : 5 cas
+de parsing de flux) sont exécutés par la CI. Le workflow `Android CI` publie **l'intégralité des rapports
+XML** dans ses logs (`Déversement de tous les rapports de test`), avec `tests=… failures=0 errors=0`.
+
 ## Build
 
 Le SDK Android n'est pas installé sur la machine de développement : la compilation est déléguée à la
