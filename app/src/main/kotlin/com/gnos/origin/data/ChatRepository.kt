@@ -1,60 +1,67 @@
 package com.gnos.origin.data
 
+import android.content.Context
 import com.gnos.origin.model.ChatMessage
 import com.gnos.origin.model.Conversation
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
-/** Combines streaming API access with local persistence. */
-class ChatRepository(private val preferences: Preferences) {
+/** All data stays on the device in SQLite; only chat completions go to the configured cloud. */
+class ChatRepository(context: Context) {
 
+    private val appContext = context.applicationContext
+    private val database = GnosDatabase(appContext)
+    private val settingsStore = SettingsStore(appContext)
     private val api = ApiClient()
 
-    val baseUrl: Flow<String> = preferences.baseUrl
-    val model: Flow<String> = preferences.model
-    val conversations: Flow<List<Conversation>> = preferences.conversations
+    fun loadSettings(): AppSettings = settingsStore.load()
 
-    fun messages(conversationId: String): Flow<List<ChatMessage>> = preferences.messages(conversationId)
+    fun saveSettings(settings: AppSettings) = settingsStore.save(settings)
 
-    suspend fun setBaseUrl(value: String) = preferences.setBaseUrl(value)
-    suspend fun setModel(value: String) = preferences.setModel(value)
+    suspend fun listConversations(): List<Conversation> = withContext(Dispatchers.IO) {
+        database.listConversations()
+    }
 
-    suspend fun createConversation(title: String): Conversation {
+    suspend fun listMessages(conversationId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
+        database.listMessages(conversationId)
+    }
+
+    suspend fun createConversation(title: String): Conversation = withContext(Dispatchers.IO) {
         val conversation = Conversation(
             id = UUID.randomUUID().toString(),
             title = title.trim().take(60).ifBlank { "Nouvelle conversation" },
             updatedAt = System.currentTimeMillis(),
         )
-        val current = preferences.conversations.first()
-        preferences.saveConversations(listOf(conversation) + current)
-        return conversation
+        database.insertConversation(conversation)
+        conversation
     }
 
-    suspend fun deleteConversation(id: String) {
-        preferences.saveConversations(preferences.conversations.first().filterNot { it.id == id })
-        preferences.saveMessages(id, emptyList())
+    suspend fun deleteConversation(id: String) = withContext(Dispatchers.IO) {
+        database.deleteConversation(id)
     }
 
-    suspend fun appendMessage(message: ChatMessage) {
-        val current = preferences.messages(message.conversationId).first()
-        preferences.saveMessages(message.conversationId, current + message)
+    suspend fun appendMessage(message: ChatMessage) = withContext(Dispatchers.IO) {
+        database.insertMessage(message)
     }
 
-    suspend fun updateMessage(id: String, content: String, conversationId: String, streaming: Boolean) {
-        val current = preferences.messages(conversationId).first()
-        preferences.saveMessages(
-            conversationId,
-            current.map { if (it.id == id) it.copy(content = content, streaming = streaming) else it },
-        )
+    suspend fun updateMessage(message: ChatMessage) = withContext(Dispatchers.IO) {
+        database.updateMessage(message)
     }
 
     suspend fun stream(
-        baseUrl: String,
-        model: String,
+        settings: AppSettings,
         history: List<Pair<String, String>>,
         onDelta: (String) -> Unit,
-    ): String = api.stream(baseUrl, model, history, onDelta)
+        maxTokens: Int? = null,
+    ): String = api.stream(
+        baseUrl = settings.baseUrl,
+        apiKey = settings.apiKey,
+        model = settings.model,
+        history = history,
+        onDelta = onDelta,
+        maxTokens = maxTokens,
+    )
 
     fun cancel() = api.cancel()
 }

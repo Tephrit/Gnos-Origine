@@ -1,8 +1,13 @@
 package com.gnos.origin.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,14 +15,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,9 +30,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Left column: conversation list and actions. */
 @Composable
-fun ChatListScreen(
+fun ConversationPane(
     conversations: List<Conversation>,
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
@@ -39,35 +42,35 @@ fun ChatListScreen(
 ) {
     val formatter = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text("Gnos") },
-                actions = {
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Paramètres")
-                    }
-                },
+    Column(modifier = modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Gnos",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onNew) {
+            IconButton(onClick = onNew) {
                 Icon(Icons.Default.Add, contentDescription = "Nouvelle conversation")
             }
-        },
-    ) { padding ->
-        if (conversations.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Aucune conversation. Appuyez sur + pour commencer.")
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "Paramètres")
             }
+        }
+        HorizontalDivider()
+
+        if (conversations.isEmpty()) {
+            Text(
+                text = "Aucune conversation. Appuyez sur + pour commencer.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp),
+            )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 items(conversations, key = { it.id }) { conversation ->
                     ListItem(

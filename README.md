@@ -1,110 +1,54 @@
 # Gnos
 
-Gnos est un clone inspiré de l'analyse REA de **Claude 1.261202.19** (`com.anthropic.claude`).
-La spécification technique qui a servi de point de départ se trouve dans
-[`../spec-technique-claude-android.md`](../spec-technique-claude-android.md).
+Application Android Kotlin/Compose **autonome** inspirée de l'analyse REA de l'application Claude
+`1.261202.19` (spécification complète : [`../spec-technique-claude-android.md`](../spec-technique-claude-android.md)).
 
-> Il ne s'agit pas d'une reproduction byte-for-byte ni d'une utilisation des services,
-> identifiants ou ressources d'Anthropic : seules les idées architecturales observées
-> (chat, streaming SSE, cache local, gestion d'erreurs) sont reprises, dans un cadre
-> de recherche / interopérabilité / éducation. Le package de ce projet est
-> **`com.gnos.origin`** et aucune identité de signature d'origine n'est réutilisée.
+- Package / applicationId : `com.gnos.origin`
+- Données **100 % locales** : base **SQLite** `gnos_local.db` (conversations et messages), sans backend intermédiaire.
+- Réglages locaux chiffrés avec l'Android Keystore (`EncryptedSharedPreferences`) : URL de base, modèle et **clé API**.
+- Appels **directs à l'API cloud** (`https://apihub.agnes-ai.com/v1`) avec la clé saisie dans l'application.
+- Interface à **deux colonnes** (liste des conversations + fil de discussion), réduite à une colonne sur téléphone.
 
-## Architecture
+## Fonctionnalités
 
-```
-app Android (Kotlin / Jetpack Compose, com.gnos.origin)
-        │  HTTP + SSE
-        ▼
-proxy local Node.js (127.0.0.1:8080)   ← ce dépôt, proxy/server.mjs
-        │  Authorization: Bearer <clé>
-        ▼
-hub Agnes (https://apihub.agnes-ai.com/v1/chat/completions)
-```
+- Créer, ouvrir et supprimer des conversations
+- Envoyer des messages et afficher la réponse **en streaming** (SSE)
+- Annuler une réponse en cours
+- Paramètres : URL de base, modèle, clé API, et bouton **« Tester la connexion »** qui appelle le cloud en temps réel
+- Persistance locale de tous les échanges dans SQLite
+- Mapping d'erreurs typé (`auth`, `rate_limit`, `overloaded`, `cloudflare`, `server`, …)
+- Thème Material 3 clair/sombre
 
-Le proxy est le **seul** endroit qui connaît la clé API : l'application Android ne la
-voit jamais. Il ajoute l'en-tête d'authentification, force le streaming et transmet
-la réponse (statut, `Content-Type`, corps SSE) au client.
+## Utilisation
 
-## Démarrer le proxy
+1. Installer l'APK de debug produit par la CI (artifact `app-debug`).
+2. Ouvrir **Paramètres** (icône engrenage dans la colonne de gauche).
+3. Saisir la clé API, vérifier l'URL et le modèle, puis appuyer sur **Tester la connexion**.
+4. Revenir à la liste, créer une conversation avec **+** et discuter.
 
-Node.js 24 est suffisant, aucune dépendance externe n'est nécessaire :
+Modèles disponibles sur le hub : `agnes-2.5-flash` (par défaut) et `agnes-3.0-flash`. Les deux ont répondu
+avec des en-têtes de coût `0.0` lors des tests ; le hub n'expose pas d'endpoint de tarification officiel.
 
-```bash
-node proxy/server.mjs
-```
+## Sécurité
 
-Le serveur écoute sur `127.0.0.1:8080`. La variable d'environnement `PORT` permet de
-changer le port. Vérification rapide :
+La clé API est saisie par l'utilisateur et stockée chiffrée sur l'appareil. Elle n'est ni codée en dur,
+ni écrite dans les logs, ni versionnée dans ce dépôt. Si une clé a été partagée dans une conversation ou
+un message, faites-la révoquer et régénérer après vos tests.
 
-```bash
-curl http://127.0.0.1:8080/health
-# {"ok":true,"model":"agnes-2.5-flash"}
-```
+## Build
 
-### Configuration de la clé
-
-Les identifiants sont lus depuis `$HOME/.config/gnos/env`, **hors du dépôt**, au format
-`KEY=VALUE` (une paire par ligne) :
-
-```dotenv
-AGNES_API_KEY=...
-AGNES_API_BASE=https://apihub.agnes-ai.com/v1
-AGNES_MODEL=agnes-2.5-flash
-```
+Le SDK Android n'est pas installé sur la machine de développement : la compilation est déléguée à la
+CI GitHub (`.github/workflows/android.yml`), qui installe JDK 17 + SDK Android 36 + build-tools + NDK r29,
+assemble l'APK, exécute les tests et publie l'artifact.
 
 ```bash
-mkdir -p "$HOME/.config/gnos"
-chmod 600 "$HOME/.config/gnos/env"
+./gradlew assembleDebug   # sur une machine avec ANDROID_HOME configuré
 ```
 
-⚠️ **Avertissement sécurité** : la clé utilisée est **temporaire**. Elle ne doit jamais
-être écrite dans le code, les logs, un fichier versionné ou un artifact de CI. Ne la
-partagez pas et **faites-la tourner** (révoquez puis remplacez-la) après usage. Si vous
-suspectez une exposition, régénérez-la immédiatement.
+NDK r29 local : `~/Développeurs/android-ndk-r29`, relié à `~/Android/Sdk/ndk/29.0.14206865`.
 
-## Base URL à utiliser dans l'application
+## Périmètre
 
-| Cible | Base URL |
-| --- | --- |
-| Émulateur Android | `http://10.0.2.2:8080/v1` |
-| Appareil physique | `http://<IP-de-la-machine>:8080/v1` |
-
-`<IP-de-la-machine>` est l'adresse LAN du poste qui exécute le proxy ; l'appareil et
-le poste doivent être sur le même réseau et le port 8080 doit être accessible.
-L'appelle se fait sur `/v1/chat/completions` (le proxy gère CORS, y compris `OPTIONS`).
-
-## Modèles
-
-Deux modèles ont été testés via le hub :
-
-- `agnes-2.5-flash` (modèle par défaut, voir `AGNES_MODEL`)
-- `agnes-3.0-flash`
-
-Les deux répondent avec des en-têtes de coût à `0.0` ; aucune API de tarification
-n'est exposée par le hub. Le champ `model` peut être surchargé dans le corps JSON de
-la requête : le proxy le transmet tel quel.
-
-## Périmètre fonctionnel
-
-Le clone se limite à :
-
-- le **chat** texte ;
-- la gestion des **conversations** (liste, fil, création) ;
-- le **streaming** des réponses (SSE) ;
-- la **persistance locale** (miroir des conversations/messages) ;
-- les **paramètres** (base URL, modèle, préférences d'affichage).
-
-Sont hors périmètre : voix/TTS, widgets, artifacts, code remote, Health Connect,
-Plaid, billing et notifications push.
-
-## Intégration continue
-
-La CI GitHub (`.github/workflows/android.yml`) compile le projet sur chaque push et
-chaque pull request : JDK 17 Temurin, SDK Android (`platforms;android-36`,
-`build-tools;36.0.0`, `ndk;29.0.14206865`), `assembleDebug`, `test`, puis upload de
-`app-debug.apk`. Aucun secret n'est nécessaire dans le workflow.
-
-Cette CI est indispensable ici car **le SDK Android local est vide** : les builds ne
-peuvent pas être validés sur la machine de développement sans installer les composants
-ci-dessus. GitHub Actions fournit un environnement Android prêt à l'emploi.
+Implémenté : chat texte, conversations locales, streaming, paramètres et test cloud en temps réel.
+Non implémenté (nécessiterait des services externes) : voix/TTS, widgets, Health Connect, Plaid,
+abonnements, code remote — voir la spécification pour les détails observés.

@@ -61,9 +61,9 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation("androidx.compose.material:material-icons-core")
 
-  // Local proxy / API and persistence
+  // Direct cloud API + local encrypted settings
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
-  implementation("androidx.datastore:datastore-preferences:1.1.1")
+  implementation("androidx.security:security-crypto:1.1.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
   debugImplementation(libs.androidx.compose.ui.tooling)

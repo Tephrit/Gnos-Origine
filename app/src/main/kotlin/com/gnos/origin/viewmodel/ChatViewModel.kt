@@ -4,38 +4,27 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gnos.origin.data.ApiException
+import com.gnos.origin.data.AppSettings
 import com.gnos.origin.data.ChatRepository
-import com.gnos.origin.data.DEFAULT_BASE_URL
-import com.gnos.origin.data.DEFAULT_MODEL
-import com.gnos.origin.data.Preferences
 import com.gnos.origin.model.ChatMessage
 import com.gnos.origin.model.Conversation
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
 
-data class SettingsState(val baseUrl: String, val model: String)
-
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = ChatRepository(Preferences(application.applicationContext))
+    private val repository = ChatRepository(application.applicationContext)
 
-    val conversations = repository.conversations.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList(),
-    )
+    private val _settings = MutableStateFlow(repository.loadSettings())
+    val settings = _settings.asStateFlow()
 
-    val settings = combine(repository.baseUrl, repository.model) { url, model ->
-        SettingsState(url, model)
-    }.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5_000),
-        SettingsState(DEFAULT_BASE_URL, DEFAULT_MODEL),
-    )
+    private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
+    val conversations = _conversations.asStateFlow()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages = _messages.asStateFlow()
@@ -49,32 +38,40 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
-    private var collectJob: Job? = null
+    private val _testResult = MutableStateFlow<String?>(null)
+    val testResult = _testResult.asStateFlow()
 
-    fun selectConversation(id: String) {
+    init {
+        refreshConversations()
+    }
+
+    private fun refreshConversations() = viewModelScope.launch(Dispatchers.IO) {
+        _conversations.value = repository.listConversations()
+    }
+
+    fun selectConversation(id: String) = viewModelScope.launch(Dispatchers.IO) {
         _selectedId.value = id
         _error.value = null
-        collectJob?.cancel()
-        collectJob = viewModelScope.launch {
-            repository.messages(id).collect { _messages.value = it }
-        }
+        _messages.value = repository.listMessages(id)
     }
 
     fun newConversation() {
-        collectJob?.cancel()
         _selectedId.value = null
         _messages.value = emptyList()
         _error.value = null
     }
 
-    fun deleteConversation(id: String) = viewModelScope.launch {
+    fun deleteConversation(id: String) = viewModelScope.launch(Dispatchers.IO) {
         repository.deleteConversation(id)
-        if (_selectedId.value == id) newConversation()
+        refreshConversations().join()
+        if (_selectedId.value == id) withContext(Dispatchers.Main) { newConversation() }
     }
 
-    fun setBaseUrl(value: String) = viewModelScope.launch { repository.setBaseUrl(value) }
-
-    fun setModel(value: String) = viewModelScope.launch { repository.setModel(value) }
+    fun saveSettings(baseUrl: String, model: String, apiKey: String) = viewModelScope.launch(Dispatchers.IO) {
+        val updated = AppSettings(baseUrl.trim(), model.trim(), apiKey.trim())
+        repository.saveSettings(updated)
+        _settings.value = updated
+    }
 
     fun cancel() = repository.cancel()
 
@@ -82,13 +79,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = text.trim()
         if (trimmed.isBlank() || _sending.value) return
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _sending.value = true
             _error.value = null
 
             val conversationId = _selectedId.value ?: repository.createConversation(trimmed).id.also {
                 _selectedId.value = it
-                selectConversation(it)
+                refreshConversations().join()
             }
             val now = System.currentTimeMillis()
             val user = ChatMessage(UUID.randomUUID().toString(), conversationId, "user", trimmed, now)
@@ -100,48 +97,65 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 createdAt = now + 1,
                 streaming = true,
             )
-
             val history = (_messages.value.filter { !it.streaming } + user).map { it.role to it.content }
 
-            appendSafe(user)
-            appendSafe(assistant)
+            repository.appendMessage(user)
+            _messages.value = _messages.value + user
+            repository.appendMessage(assistant)
+            _messages.value = _messages.value + assistant
 
             var partial = ""
             try {
-                val currentSettings = settings.value
-                partial = repository.stream(currentSettings.baseUrl, currentSettings.model, history) { delta ->
+                partial = repository.stream(_settings.value, history) { delta ->
                     _messages.value = _messages.value.map {
                         if (it.id == assistant.id) it.copy(content = it.content + delta) else it
                     }
                 }
-                repository.updateMessage(assistant.id, partial, conversationId, false)
+                repository.updateMessage(assistant.copy(content = partial, streaming = false))
             } catch (e: Exception) {
                 _error.value = friendlyError(e)
-                val fallback = partial.ifBlank { "Impossible d'obtenir une réponse." }
-                repository.updateMessage(assistant.id, fallback, conversationId, false)
+                repository.updateMessage(
+                    assistant.copy(content = partial.ifBlank { "Impossible d'obtenir une réponse." }, streaming = false)
+                )
             } finally {
                 _sending.value = false
+                refreshConversations().join()
             }
         }
     }
 
-    private suspend fun appendSafe(message: ChatMessage) {
-        repository.appendMessage(message)
-        _messages.value = _messages.value + message
+    /** Real-time connectivity check against the configured cloud API. */
+    fun testConnection() = viewModelScope.launch(Dispatchers.IO) {
+        _testResult.value = "Test en cours…"
+        try {
+            val answer = repository.stream(
+                settings = _settings.value,
+                history = listOf("user" to "Réponds uniquement par le mot OK."),
+                onDelta = {},
+                maxTokens = 24,
+            )
+            _testResult.value = if (answer.isNotBlank()) {
+                "Connexion OK — le modèle répond (${answer.take(40)})."
+            } else {
+                "Connexion OK mais réponse vide (le modèle a peut-être épuisé les tokens de raisonnement)."
+            }
+        } catch (e: Exception) {
+            _testResult.value = friendlyError(e)
+        }
     }
 
     private fun friendlyError(error: Exception): String = when (error) {
         is ApiException -> when (error.kind) {
-            "auth" -> "Authentification refusée : vérifiez le proxy et la clé API."
+            "auth" -> "Authentification refusée : vérifiez la clé API dans les paramètres."
             "rate_limit" -> "Limite de débit atteinte : réessayez dans un instant."
             "overloaded" -> "Le modèle est surchargé : réessayez plus tard."
-            "invalid_request" -> "Requête invalide : vérifiez le modèle et les paramètres."
-            "cloudflare_challenge", "cloudflare_waiting_room" -> "Protection Cloudflare : accès indisponible pour le moment."
+            "invalid_request" -> "Requête invalide : vérifiez le modèle et l'URL."
+            "cloudflare_challenge", "cloudflare_waiting_room" -> "Protection Cloudflare : accès indisponible."
             "unknown_permission" -> "Permission refusée sur le modèle demandé."
             "server" -> "Erreur côté serveur : réessayez plus tard."
             else -> error.message ?: "Erreur API inconnue."
         }
-        is IOException -> "Réseau indisponible : lancez le proxy (`node proxy/server.mjs`)."
+        is IOException -> "Réseau indisponible : vérifiez la connexion Internet."
         else -> error.message ?: "Erreur inconnue."
     }
 }

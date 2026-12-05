@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Typed client error. [kind] follows the error families observed in the REA specification. */
 class ApiException(val kind: String, message: String) : IOException(message)
 
-/** Minimal OpenAI-compatible streaming client for the local Agnes proxy. */
+/** Direct OpenAI-compatible streaming client for the configured cloud hub. */
 class ApiClient {
 
     private val client = OkHttpClient.Builder()
@@ -33,10 +33,16 @@ class ApiClient {
 
     suspend fun stream(
         baseUrl: String,
+        apiKey: String,
         model: String,
         history: List<Pair<String, String>>,
         onDelta: (String) -> Unit,
+        maxTokens: Int? = null,
     ): String = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            throw ApiException("auth", "Aucune clé API : renseignez-la dans les paramètres.")
+        }
+
         val url = baseUrl.trimEnd('/') + "/chat/completions"
         val messages = JSONArray().apply {
             history.forEach { (role, content) ->
@@ -48,13 +54,14 @@ class ApiClient {
             .put("messages", messages)
             .put("stream", true)
             .put("temperature", 0.7)
-            .toString()
+        maxTokens?.let { payload.put("max_tokens", it) }
 
         val request = Request.Builder()
             .url(url)
+            .header("Authorization", "Bearer $apiKey")
             .header("Accept", "text/event-stream")
             .header("Content-Type", "application/json")
-            .post(payload.toRequestBody("application/json".toMediaType()))
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
         val call = client.newCall(request)
