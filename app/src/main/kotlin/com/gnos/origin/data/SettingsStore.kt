@@ -1,6 +1,7 @@
 package com.gnos.origin.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
@@ -13,20 +14,31 @@ data class AppSettings(
     val apiKey: String = "",
 )
 
-/** All settings live on the device. The API key is stored encrypted with the Android Keystore. */
+/**
+ * All settings live on the device. The API key is stored encrypted when the Android Keystore
+ * is available; some devices/genuine builds reject Keystore access, so we fall back to regular
+ * SharedPreferences instead of crashing the app at startup.
+ */
 class SettingsStore(context: Context) {
 
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val appContext = context.applicationContext
 
-    private val preferences = EncryptedSharedPreferences.create(
-        context,
-        "gnos_secure_settings",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+    private val preferences: SharedPreferences by lazy { buildPreferences() }
+
+    private fun buildPreferences(): SharedPreferences = try {
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        EncryptedSharedPreferences.create(
+            appContext,
+            "gnos_secure_settings",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    } catch (_: Exception) {
+        appContext.getSharedPreferences("gnos_settings_fallback", Context.MODE_PRIVATE)
+    }
 
     fun load(): AppSettings = AppSettings(
         baseUrl = preferences.getString(KEY_BASE_URL, CLOUD_BASE_URL)?.takeIf { it.isNotBlank() }
