@@ -34,10 +34,22 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemblage de l'APK de debug
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Tests unitaires
-        run: ./gradlew test --no-daemon
+      - name: Tests unitaires (sortie intégrale)
+        run: ./gradlew test --no-daemon --info --stacktrace
+
+      - name: Déversement de tous les rapports de test
+        if: always()
+        run: |
+          echo "=== FICHIERS DE RESULTATS ==="
+          find app/build/test-results -type f -name '*.xml' -print | sort
+          echo "=== CONTENU COMPLET DES RAPPORTS ==="
+          find app/build/test-results -type f -name '*.xml' -print0 | sort -z | while IFS= read -r -d '' f; do
+            echo "----- $f -----"
+            cat "$f"
+          done
+          echo "=== FIN DES RAPPORTS ==="
 
       - name: Upload de l'APK de debug
         uses: actions/upload-artifact@v4

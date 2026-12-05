@@ -80,22 +80,13 @@ class ApiClient {
                 val answer = StringBuilder()
                 while (!source.exhausted()) {
                     val line = source.readUtf8Line() ?: break
-                    if (!line.startsWith("data:")) continue
-                    val data = line.removePrefix("data:").trim()
-                    if (data == "[DONE]") break
-                    val delta = try {
-                        JSONObject(data)
-                            .optJSONArray("choices")
-                            ?.optJSONObject(0)
-                            ?.optJSONObject("delta")
-                            ?.optString("content")
-                            .orEmpty()
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    if (delta.isNotEmpty()) {
-                        answer.append(delta)
-                        onDelta(delta)
+                    when (val event = SseParser.parse(line)) {
+                        is SseEvent.Delta -> {
+                            answer.append(event.text)
+                            onDelta(event.text)
+                        }
+                        SseEvent.Done -> break
+                        SseEvent.Ignore -> Unit
                     }
                 }
                 answer.toString()
