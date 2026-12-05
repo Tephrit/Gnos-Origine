@@ -85,6 +85,7 @@ fun GnosApp(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 error = error,
                 canDelete = selectedId != null,
                 showBack = false,
+                title = conversations.firstOrNull { it.id == selectedId }?.title ?: "Conversation",
                 draft = draft,
                 onDraftConsumed = { viewModel.consumeDraft() },
                 onSend = { viewModel.send(it) },

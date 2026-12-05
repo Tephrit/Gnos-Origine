@@ -90,10 +90,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (_selectedId.value == id) withContext(Dispatchers.Main) { newConversation() }
     }
 
-    fun saveSettings(baseUrl: String, model: String, apiKey: String) = viewModelScope.launch(Dispatchers.IO) {
+    fun saveSettings(baseUrl: String, model: String, apiKey: String) {
         val updated = AppSettings(baseUrl.trim(), model.trim(), apiKey.trim())
-        repository.saveSettings(updated)
+        // Update state first so an immediate "Tester la connexion" uses the new values.
         _settings.value = updated
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveSettings(updated)
+        }
     }
 
     fun cancel() = repository.cancel()

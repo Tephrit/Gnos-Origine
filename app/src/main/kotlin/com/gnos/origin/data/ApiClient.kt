@@ -105,7 +105,7 @@ class ApiClient {
         }
     }
 
-    private fun mapError(code: Int, body: String): ApiException {
+    internal fun mapError(code: Int, body: String): ApiException {
         val lower = body.lowercase()
         val kind = when {
             code == 401 || code == 403 -> "auth"

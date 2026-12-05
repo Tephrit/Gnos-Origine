@@ -45,6 +45,7 @@ fun ChatScreen(
     error: String?,
     canDelete: Boolean,
     showBack: Boolean,
+    title: String,
     draft: String,
     onDraftConsumed: () -> Unit,
     onSend: (String) -> Unit,
@@ -89,7 +90,7 @@ fun ChatScreen(
                 Icon(Icons.Default.Menu, contentDescription = "Menu")
             }
             Text(
-                text = "Conversation",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
