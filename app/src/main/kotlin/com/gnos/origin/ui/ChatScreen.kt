@@ -101,10 +101,22 @@ fun ChatScreen(
                         },
                         modifier = Modifier.widthIn(max = 480.dp),
                     ) {
-                        Text(
-                            text = if (message.content.isBlank() && message.streaming) "…" else message.content,
-                            modifier = Modifier.padding(12.dp),
-                        )
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = if (message.content.isBlank() && message.streaming) "…" else message.content,
+                            )
+                            if (message.status != "sent") {
+                                Text(
+                                    text = when (message.status) {
+                                        "retrying" -> "Nouvelle tentative ${message.attempts}"
+                                        "failed" -> "Échec de l'envoi"
+                                        else -> message.status
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -9,6 +9,7 @@ import com.gnos.origin.data.ChatRepository
 import com.gnos.origin.model.ChatMessage
 import com.gnos.origin.model.Conversation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -17,6 +18,10 @@ import java.io.IOException
 import java.util.UUID
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        const val MAX_RETRIES = 2
+    }
 
     private val repository = ChatRepository(application.applicationContext)
 
@@ -105,21 +110,59 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _messages.value = _messages.value + assistant
 
             var partial = ""
+            var attempts = 0
+            val retryable = setOf(
+                "rate_limit", "overloaded", "server", "retry_timeout",
+                "sse_initial", "sse_closed", "sse_stream",
+            )
             try {
-                partial = repository.stream(
-                    settings = _settings.value,
-                    history = history,
-                    onDelta = { delta ->
-                        _messages.value = _messages.value.map {
-                            if (it.id == assistant.id) it.copy(content = it.content + delta) else it
+                while (true) {
+                    partial = ""
+                    _messages.value = _messages.value.map {
+                        if (it.id == assistant.id) {
+                            it.copy(content = "", streaming = true, status = "retrying", attempts = attempts)
+                        } else it
+                    }
+                    try {
+                        partial = repository.stream(
+                            settings = _settings.value,
+                            history = history,
+                            onDelta = { delta ->
+                                _messages.value = _messages.value.map {
+                                    if (it.id == assistant.id) it.copy(content = it.content + delta) else it
+                                }
+                            },
+                        )
+                        break
+                    } catch (e: Exception) {
+                        if (e is ApiException && e.kind in retryable && attempts < MAX_RETRIES) {
+                            attempts++
+                            repository.updateMessage(
+                                assistant.copy(
+                                    content = "Nouvelle tentative ($attempts/$MAX_RETRIES)…",
+                                    streaming = true,
+                                    status = "retrying",
+                                    attempts = attempts,
+                                )
+                            )
+                            delay(800L * attempts)
+                            continue
                         }
-                    },
+                        throw e
+                    }
+                }
+                repository.updateMessage(
+                    assistant.copy(content = partial, streaming = false, status = "sent", attempts = attempts)
                 )
-                repository.updateMessage(assistant.copy(content = partial, streaming = false))
             } catch (e: Exception) {
                 _error.value = friendlyError(e)
                 repository.updateMessage(
-                    assistant.copy(content = partial.ifBlank { "Impossible d'obtenir une réponse." }, streaming = false)
+                    assistant.copy(
+                        content = partial.ifBlank { "Impossible d'obtenir une réponse." },
+                        streaming = false,
+                        status = "failed",
+                        attempts = attempts,
+                    )
                 )
             } finally {
                 _sending.value = false
@@ -157,6 +200,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             "cloudflare_challenge", "cloudflare_waiting_room" -> "Protection Cloudflare : accès indisponible."
             "unknown_permission" -> "Permission refusée sur le modèle demandé."
             "server" -> "Erreur côté serveur : réessayez plus tard."
+            "sse_initial" -> "Le flux SSE n'a pas pu démarrer."
+            "sse_closed" -> "Le flux SSE a été fermé avant la fin de la réponse."
+            "sse_stream" -> "Erreur pendant le flux SSE."
+            "retry_timeout" -> "Une tentative a dépassé son délai."
+            "retry_budget" -> "Budget de reprises épuisé."
+            "no_room_for_answer" -> "Le modèle n'a pas produit de réponse exploitable."
+            "response_json_parse" -> "Réponse API illisible (JSON invalide)."
             else -> error.message ?: "Erreur API inconnue."
         }
         is IOException -> "Réseau indisponible : vérifiez la connexion Internet."

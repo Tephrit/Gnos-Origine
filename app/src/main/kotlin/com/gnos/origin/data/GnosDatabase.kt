@@ -1,15 +1,17 @@
 package com.gnos.origin.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.gnos.origin.model.ChatMessage
 import com.gnos.origin.model.Conversation
 
-/** Local SQLite database. No network, no cloud persistence. */
+/** Local SQLite database with WAL journaling. No network, no cloud persistence. */
 class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
+        db.enableWriteAheadLogging()
         db.execSQL(
             "CREATE TABLE conversations (" +
                 "id TEXT PRIMARY KEY, " +
@@ -23,7 +25,9 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
                 "role TEXT NOT NULL, " +
                 "content TEXT NOT NULL, " +
                 "created_at INTEGER NOT NULL, " +
-                "streaming INTEGER NOT NULL DEFAULT 0)"
+                "streaming INTEGER NOT NULL DEFAULT 0, " +
+                "status TEXT NOT NULL DEFAULT 'sent', " +
+                "attempts INTEGER NOT NULL DEFAULT 0)"
         )
         db.execSQL("CREATE INDEX idx_messages_conversation ON messages(conversation_id)")
     }
@@ -54,7 +58,7 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         writableDatabase.insert(
             "conversations",
             null,
-            android.content.ContentValues().apply {
+            ContentValues().apply {
                 put("id", conversation.id)
                 put("title", conversation.title)
                 put("updated_at", conversation.updatedAt)
@@ -69,13 +73,7 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
     }
 
     fun listMessages(conversationId: String): List<ChatMessage> = readableDatabase.query(
-        "messages",
-        null,
-        "conversation_id = ?",
-        arrayOf(conversationId),
-        null,
-        null,
-        "created_at ASC",
+        "messages", null, "conversation_id = ?", arrayOf(conversationId), null, null, "created_at ASC"
     ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
@@ -87,6 +85,8 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
                         content = cursor.getString(cursor.getColumnIndexOrThrow("content")),
                         createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
                         streaming = cursor.getInt(cursor.getColumnIndexOrThrow("streaming")) == 1,
+                        status = cursor.getString(cursor.getColumnIndexOrThrow("status")),
+                        attempts = cursor.getInt(cursor.getColumnIndexOrThrow("attempts")),
                     )
                 )
             }
@@ -98,25 +98,22 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
     }
 
     fun updateMessage(message: ChatMessage) {
-        writableDatabase.update(
-            "messages",
-            message.toValues(),
-            "id = ?",
-            arrayOf(message.id),
-        )
+        writableDatabase.update("messages", message.toValues(), "id = ?", arrayOf(message.id))
     }
 
-    private fun ChatMessage.toValues() = android.content.ContentValues().apply {
+    private fun ChatMessage.toValues() = ContentValues().apply {
         put("id", id)
         put("conversation_id", conversationId)
         put("role", role)
         put("content", content)
         put("created_at", createdAt)
         put("streaming", if (streaming) 1 else 0)
+        put("status", status)
+        put("attempts", attempts)
     }
 
     private companion object {
         const val DB_NAME = "gnos_local.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }
