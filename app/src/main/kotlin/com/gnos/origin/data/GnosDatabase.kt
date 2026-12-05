@@ -11,7 +11,6 @@ import com.gnos.origin.model.Conversation
 class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.enableWriteAheadLogging()
         db.execSQL(
             "CREATE TABLE conversations (" +
                 "id TEXT PRIMARY KEY, " +
@@ -36,6 +35,16 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         db.execSQL("DROP TABLE IF EXISTS messages")
         db.execSQL("DROP TABLE IF EXISTS conversations")
         onCreate(db)
+    }
+
+    /** WAL must be enabled outside onCreate: SQLiteOpenHelper holds a transaction there. */
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        try {
+            db.execSQL("PRAGMA journal_mode=WAL")
+        } catch (_: Exception) {
+            // Some devices/filesystems refuse WAL; the default journal remains valid.
+        }
     }
 
     fun listConversations(): List<Conversation> = readableDatabase.query(
