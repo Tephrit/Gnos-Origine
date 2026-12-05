@@ -71,8 +71,8 @@ fun ChatListScreen(
             ) {
                 items(conversations, key = { it.id }) { conversation ->
                     ListItem(
-                        headlineText = { Text(conversation.title) },
-                        supportingText = { Text(formatter.format(Date(conversation.updatedAt))) },
+                        headlineContent = { Text(conversation.title) },
+                        supportingContent = { Text(formatter.format(Date(conversation.updatedAt))) },
                         trailingContent = {
                             IconButton(onClick = { onDelete(conversation.id) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Supprimer")
