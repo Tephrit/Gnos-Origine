@@ -9,8 +9,8 @@ android {
 
   defaultConfig {
     applicationId = "com.gnos.origin"
-    minSdk = 32
-    targetSdk = 36
+    minSdk = 24
+    targetSdk = 33
     versionCode = 1
     versionName = "1.0"
   }
