@@ -97,6 +97,10 @@ class GnosDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         writableDatabase.insert("messages", null, message.toValues())
     }
 
+    fun deleteMessage(id: String) {
+        writableDatabase.delete("messages", "id = ?", arrayOf(id))
+    }
+
     fun updateMessage(message: ChatMessage) {
         writableDatabase.update("messages", message.toValues(), "id = ?", arrayOf(message.id))
     }

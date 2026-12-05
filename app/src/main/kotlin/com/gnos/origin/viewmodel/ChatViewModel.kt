@@ -46,6 +46,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _testResult = MutableStateFlow<String?>(null)
     val testResult = _testResult.asStateFlow()
 
+    private val _draft = MutableStateFlow("")
+    val draft = _draft.asStateFlow()
+
     init {
         refreshConversations()
     }
@@ -58,6 +61,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _selectedId.value = id
         _error.value = null
         _messages.value = repository.listMessages(id)
+    }
+
+    /** Prefill the composer from a received share / PROCESS_TEXT intent. */
+    fun setDraft(text: String) {
+        _draft.value = text
+        newConversation()
+    }
+
+    fun consumeDraft() {
+        _draft.value = ""
+    }
+
+    fun deleteMessage(id: String) = viewModelScope.launch(Dispatchers.IO) {
+        repository.deleteMessage(id)
+        _messages.value = _messages.value.filterNot { it.id == id }
     }
 
     fun newConversation() {
@@ -167,6 +185,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _sending.value = false
                 refreshConversations().join()
+            }
+        }
+    }
+
+    /** Regenerate the answer that follows the selected message (observed retry behaviour). */
+    fun retryFrom(messageId: String) {
+        val snapshot = _messages.value
+        val index = snapshot.indexOfFirst { it.id == messageId }
+        if (index < 0 || _sending.value) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _sending.value = true
+            _error.value = null
+            val kept = snapshot.take(index + 1)
+            snapshot.drop(index + 1).forEach { repository.deleteMessage(it.id) }
+
+            val source = kept.last()
+            val assistant = ChatMessage(
+                id = UUID.randomUUID().toString(),
+                conversationId = source.conversationId,
+                role = "assistant",
+                content = "",
+                createdAt = System.currentTimeMillis(),
+                streaming = true,
+                status = "retrying",
+            )
+            repository.appendMessage(assistant)
+            _messages.value = kept + assistant
+
+            try {
+                val answer = repository.stream(
+                    settings = _settings.value,
+                    history = kept.map { it.role to it.content },
+                    onDelta = { delta ->
+                        _messages.value = _messages.value.map {
+                            if (it.id == assistant.id) it.copy(content = it.content + delta) else it
+                        }
+                    },
+                )
+                repository.updateMessage(assistant.copy(content = answer, streaming = false, status = "sent"))
+            } catch (e: Exception) {
+                _error.value = friendlyError(e)
+                repository.updateMessage(
+                    assistant.copy(content = "Nouvelle tentative impossible.", streaming = false, status = "failed")
+                )
+            } finally {
+                _sending.value = false
             }
         }
     }

@@ -20,8 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,8 @@ fun ConversationPane(
     modifier: Modifier = Modifier,
 ) {
     val formatter = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+    var query by remember { mutableStateOf("") }
+    val visible = conversations.filter { it.title.contains(query, ignoreCase = true) }
 
     Column(modifier = modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
         Row(
@@ -61,7 +68,15 @@ fun ConversationPane(
         }
         HorizontalDivider()
 
-        if (conversations.isEmpty()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Rechercher…") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        if (visible.isEmpty()) {
             Text(
                 text = "Aucune conversation. Appuyez sur + pour commencer.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -72,7 +87,7 @@ fun ConversationPane(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
-                items(conversations, key = { it.id }) { conversation ->
+                items(visible, key = { it.id }) { conversation ->
                     ListItem(
                         headlineContent = { Text(conversation.title) },
                         supportingContent = { Text(formatter.format(Date(conversation.updatedAt))) },

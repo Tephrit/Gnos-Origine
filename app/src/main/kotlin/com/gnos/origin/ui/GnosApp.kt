@@ -34,6 +34,7 @@ fun GnosApp(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
     val error by viewModel.error.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
     val testResult by viewModel.testResult.collectAsState()
+    val draft by viewModel.draft.collectAsState()
 
     val conversationPane: @Composable (Modifier) -> Unit = { paneModifier ->
         ConversationPane(
@@ -60,6 +61,10 @@ fun GnosApp(viewModel: ChatViewModel, modifier: Modifier = Modifier) {
                 selectedId?.let { viewModel.deleteConversation(it) }
                 pane = Pane.LIST
             },
+            draft = draft,
+            onDraftConsumed = { viewModel.consumeDraft() },
+            onRetry = { viewModel.retryFrom(it) },
+            onDeleteMessage = { viewModel.deleteMessage(it) },
             modifier = paneModifier,
         )
     }

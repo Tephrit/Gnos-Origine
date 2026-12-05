@@ -49,6 +49,10 @@ class ChatRepository(context: Context) {
         database.updateMessage(message)
     }
 
+    suspend fun deleteMessage(id: String) = withContext(Dispatchers.IO) {
+        database.deleteMessage(id)
+    }
+
     suspend fun stream(
         settings: AppSettings,
         history: List<Pair<String, String>>,
