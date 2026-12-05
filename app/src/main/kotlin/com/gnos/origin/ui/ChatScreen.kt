@@ -89,7 +89,7 @@ fun ChatScreen(
                 Icon(Icons.Default.Menu, contentDescription = "Menu")
             }
             Text(
-                text = messages.firstOrNull()?.title?.take(40) ?: "Conversation",
+                text = "Conversation",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
